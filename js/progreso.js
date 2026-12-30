@@ -11,7 +11,10 @@ export const historial = (id, sesiones) => [...sesiones].sort((a, b) => a.fin - 
 /** Qué poner hoy: {kg, reps, tipo: inicial|subir|mantener|bajar, texto} */
 export function sugerencia(it, p, sesiones) {
   const ej = porId(it.id), h = historial(it.id, sesiones), u = ej.unidad === 'reps' ? 'repeticiones' : ej.unidad === 'seg' ? 'segundos' : 'minutos';
-  if (ej.unidad === 'min') return { kg: null, reps: it.max, tipo: 'mantener', texto: 'Ritmo cómodo, en el que puedas hablar.' };
+  if (ej.unidad === 'min') {
+    const ult = h.at(-1)?.series.reduce((t, s) => t + s.reps, 0);
+    return { kg: null, reps: it.max, tipo: 'mantener', texto: `Los ${it.max} minutos son orientativos. Haz más o menos y apunta los que hagas, a un ritmo en el que puedas hablar.${ult ? ` La última vez hiciste ${ult}.` : ''}` };
+  }
   if (!h.length) {
     const kg = pesoInicial(ej, p, it.max);
     return { kg, reps: it.min, tipo: 'inicial', texto: ej.asistido ? 'Ayuda orientativa. Ponte más si no llegas con buena técnica.'

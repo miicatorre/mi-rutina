@@ -309,3 +309,13 @@ test('reparto por músculos y días sueltos: cada día en su zona, con abdomen y
   assert.equal(validarCopia(JSON.stringify(copia)).sesiones[0].suelta, true);
   assert.throws(() => validarCopia(JSON.stringify({ ...copia, sesiones: [{ ...sesion, suelta: 'x' }] })));
 });
+
+test('cardio con tiempo libre: cuenta lo que se hace y recuerda la última vez', () => {
+  const p = P({}), it = { id: 'cinta', series: 1, min: 15, max: 15, descanso: 0 }, id = EJERCICIOS.find(x => x.unidad === 'min' && x.patron === 'cardio').id; it.id = id;
+  const s = { nombre: 'A', dia: 0, inicio: 1, fin: 2, items: [{ id, series: [{ kg: null, reps: 20 }, { kg: null, reps: 12 }] }] };
+  assert.match(sugerencia(it, p, [s]).texto, /La última vez hiciste 32\./); assert.doesNotMatch(sugerencia(it, p, []).texto, /última/);
+  assert.equal(minutosSemana({ ...vacio(), sesiones: [s] }, 0), 32);
+  const activa = { nombre: 'A', dia: 0, inicio: 1, pos: 0, items: [{ ...it, desde: 5, hechas: [{ kg: null, reps: 15, ok: false }] }] };
+  assert.equal(validarCopia(JSON.stringify({ ...vacio(), activa })).activa.items[0].desde, 5);
+  activa.items[0].desde = 'x'; assert.throws(() => validarCopia(JSON.stringify({ ...vacio(), activa })));
+});

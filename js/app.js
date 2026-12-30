@@ -37,7 +37,7 @@ const serieTexto = (ej, s) => ej.k ? `${num(s.kg ?? 0)} kg × ${num(s.reps)}` : 
 
 /* ---------- Diálogos ---------- */
 function abrirHoja(html, ctx = null) { hojaCtx = ctx; hoja.innerHTML = `<div>${html}</div>`; if (!hoja.open) hoja.showModal(); hoja.scrollTop = 0; }
-hoja.addEventListener('close', () => { hoja.innerHTML = ''; hojaCtx = null; });
+hoja.addEventListener('close', () => { if (hoja.open) return; hoja.innerHTML = ''; hojaCtx = null; }); // el aviso puede llegar con otra hoja ya abierta
 hoja.addEventListener('click', ev => { if (ev.target === hoja) hoja.close(); });
 const cabHoja = t => `<div class="cab" style="margin-bottom:14px"><h2 tabindex="-1" autofocus style="outline:0">${esc(t)}</h2><button class="cerrar" data-a="cerrar" aria-label="Cerrar">×</button></div>`;
 function preguntar(titulo, texto, si, peligro = false) {
@@ -83,7 +83,7 @@ function selectorFormato(it, datos = '') {
   const ej = porId(it.id), f = it.formato ?? 'continuo';
   if (ej.unidad !== 'min') return '';
   if (ej.continuo) return '<p class="caja rel chico" style="margin-top:12px"><b>HIIT o Tabata:</b> en la cinta no es seguro cambiar de ritmo cada pocos segundos. Cambia a bicicleta, remo o un ejercicio sin material.</p>';
-  const i = it.int, texto = i ? `${i.rondas} rondas de ${i.trabajo} s fuerte y ${i.pausa} s de pausa.` : `${it.max} minutos a un ritmo en el que puedas hablar.`;
+  const i = it.int, texto = i ? `${i.rondas} rondas de ${i.trabajo} s fuerte y ${i.pausa} s de pausa.` : `Unos ${it.max} minutos, o los que quieras, a un ritmo en el que puedas hablar.`;
   return `<fieldset class="menor"><legend>Ritmo</legend><div class="ops">${Object.entries(FORMATOS).map(([k, t]) => `<label class="op"><input type="radio" name="formato" value="${k}" ${datos} ${k === f ? 'checked' : ''}>${t}</label>`).join('')}</div>
   <p style="margin-top:10px">${texto}</p>${i && !intensoApto(db.perfil) ? '<p class="suave chico" style="margin-top:6px">Con tu perfil, empieza suave y mantén un esfuerzo que controles. Si tienes problemas de corazón o tensión, consulta antes con un médico.</p>' : i ? '<p class="suave chico" style="margin-top:6px">Es intenso. Para si notas mareo o dolor en el pecho.</p>' : ''}</fieldset>`;
 }
@@ -115,9 +115,12 @@ function pintar(arriba = false) {
   app.className = enSesion ? 'sesion' : '';
   nav.hidden = !db.perfil || !!enSesion;
   nav.innerHTML = `<div>${Object.keys(NOMBRES).map(k => `<button data-a="ir" data-v="${k}" ${vista === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONOS[k]}"/></svg>${NOMBRES[k]}</button>`).join('')}</div>`;
+  const abiertos = arriba ? [] : [...app.querySelectorAll('details.dia')].map(d => d.open); // al cambiar un día del plan, sigue abierto
   app.innerHTML = !db.perfil ? vPerfil() : { hoy: vHoy, plan: vPlan, ejercicios: vEjercicios, progreso: vProgreso, perfil: vPerfil, sesion: vSesion, hiit: vHiit, hiitSesion: vHiitSesion }[vista]();
+  if (vista === 'plan') app.querySelectorAll('details.dia').forEach((d, i) => { if (i in abiertos) d.open = abiertos[i]; });
   if (vista === 'progreso') montarGraficas();
   if (vista === 'hiitSesion') pintarPaso();
+  if (enSesion && vista === 'sesion' && actual().desde && reloj?.tipo !== 'libre') correrLibre();
   if (arriba) { scrollTo(0, 0); app.focus({ preventScroll: true }); }
 }
 
@@ -163,15 +166,15 @@ const vFuentes = () => { const ins = db.perfil.salud?.includes('insulina'); retu
 
 function vPlan() {
   return `<h1>Tu plan</h1><p class="suave" style="margin-top:8px">${OBJETIVOS[analizar(db.perfil).objetivo]}, ${db.plan.dias.length} sesiones por semana. Haz una sesión tras otra, dejando algún día de descanso.</p>
-  ${db.plan.dias.map((d, i) => `<details class="dia" ${i === proximo() ? 'open' : ''}><summary><h2>${esc(d.nombre)}</h2><span class="suave chico">${duracion(d.items)} min</span></summary>${barra(d.items, 'fina')}<ul class="caja">${d.items.map((it, k) => fila(porId(it.id), objetivoTexto(it), `data-a="ficha" data-v="${it.id}" data-dia="${i}" data-k="${k}"`)).join('')}</ul></details>`).join('')}
+  ${db.plan.dias.map((d, i) => `<details class="dia" ${i === proximo() ? 'open' : ''}><summary><h2>${esc(d.nombre)}</h2><span class="suave chico">${duracion(d.items)} min</span></summary>${barra(d.items, 'fina')}<ul class="caja">${d.items.map((it, k) => fila(porId(it.id), objetivoTexto(it), `data-a="ficha" data-v="${it.id}" data-dia="${i}" data-k="${k}"`)).join('')}</ul><button class="btn ancho" style="margin:10px 0 18px" data-a="anadir" data-dia="${i}">Añadir ejercicio</button></details>`).join('')}
   <section><button class="btn ancho" data-a="regenerar">Generar otro plan</button><p class="suave chico" style="margin-top:8px">Mantiene tu perfil y tu historial, y cambia los ejercicios.</p></section>${vFuentes()}`;
 }
 
 const normal = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-function listaEjercicios() {
-  const l = EJERCICIOS.filter(x => (!musculo || x.musculo === musculo) && normal(`${x.nombre} ${x.musculo} ${material(x)} ${x.unidad === 'min' && !x.continuo || x.patron === 'intervalo' ? 'HIIT Tabata' : ''}`).includes(normal(filtro.trim())));
+function listaEjercicios(todos = EJERCICIOS, texto = filtro, grupo = musculo, accion = 'ficha') {
+  const l = todos.filter(x => (!grupo || x.musculo === grupo) && normal(`${x.nombre} ${x.musculo} ${material(x)} ${x.unidad === 'min' && !x.continuo || x.patron === 'intervalo' ? 'HIIT Tabata' : ''}`).includes(normal(texto.trim())));
   if (!l.length) return '<p class="suave">Ningún ejercicio coincide. Prueba con otro nombre o elige «Todos».</p>';
-  return [...new Set(l.map(x => x.musculo))].map(m => `<h2 class="grupo">${m}</h2><ul class="caja">${l.filter(x => x.musculo === m).map(x => fila(x, '', `data-a="ficha" data-v="${x.id}"`)).join('')}</ul>`).join('');
+  return [...new Set(l.map(x => x.musculo))].map(m => `<h2 class="grupo">${m}</h2><ul class="caja">${l.filter(x => x.musculo === m).map(x => fila(x, '', `data-a="${accion}" data-v="${x.id}"`)).join('')}</ul>`).join('');
 }
 function vEjercicios() {
   const ms = [...new Set(EJERCICIOS.map(x => x.musculo))];
@@ -353,6 +356,7 @@ function abrirFicha(id, dia, k) {
   const lista = (t, l) => l.length ? `<details><summary>${t}</summary><ul class="caja" style="margin-bottom:14px">${l.slice(0, 6).map(x => fila(x, '', `data-a="ficha" data-v="${x.id}"`)).join('')}</ul></details>` : '';
   abrirHoja(`${cabHoja(ej.nombre)}<p class="suave" style="margin-bottom:12px">${ej.musculo}, ${material(ej).toLowerCase()}</p><div style="margin-bottom:16px">${enPlan ? botonesCambio(ej, 'cambiar', `data-dia="${dia}" data-k="${k}"`) : ej.patron === 'intervalo' ? '<p>Lo encontrarás en los entrenamientos de la pestaña HIIT.</p>' : `<div class="caja">${lista('Si la máquina está ocupada', alternativas(id, 'ocupada', db.perfil)) + lista('Si estás en casa', alternativas(id, 'casa', db.perfil))}</div>`}${enPlan ? selectorFormato(db.plan.dias[dia].items[k], `data-dia="${dia}" data-k="${k}"`) : ej.unidad === 'min' && !ej.continuo ? '<p style="margin-top:12px">Puedes hacerlo a ritmo continuo, en HIIT o en Tabata. Elígelo en tu plan o durante la sesión.</p>' : ''}</div>
   ${video(ej)}${ficha(ej)}
+  ${enPlan ? `<button class="btn ancho" style="margin-top:20px" data-a="quitarDelPlan" data-dia="${dia}" data-k="${k}">Quitar de este día</button>` : ''}
   ${h ? `<p style="margin-top:20px"><b>Última vez, ${fecha(h.fecha)}:</b> ${h.series.map(s => serieTexto(ej, s)).join(', ')}</p>` : ''}`);
 }
 
@@ -371,12 +375,48 @@ function abrirCambio(ctx) {
 function elegir(id) {
   const c = hojaCtx, ej = porId(id);
   if (c.sesion) {
-    const a = db.activa, viejo = a.items[a.pos], hechas = viejo.hechas.filter(s => s.ok), it = conFormato({ id }, viejo.formato ?? 'continuo', db.perfil);
+    const a = db.activa, viejo = a.items[a.pos]; cerrarLibre(viejo);
+    const hechas = viejo.hechas.filter(s => s.ok), it = conFormato({ id }, viejo.formato ?? 'continuo', db.perfil);
     if (hechas.length) { it.series = Math.max(1, it.series - hechas.length); viejo.hechas = hechas; viejo.series = hechas.length; a.items.splice(++a.pos, 0, preparar(it)); }
     else a.items[a.pos] = preparar(it);
     editando = null; pararReloj();
   } else { const l = db.plan.dias[c.dia].items; l[c.k] = conFormato({ id }, l[c.k].formato ?? 'continuo', db.perfil); }
   salvar(); hoja.close(); pintar(!!c.sesion); avisar(`Cambiado por ${ej.nombre}`);
+}
+
+/* ---------- Añadir y quitar ejercicios ---------- */
+const MAX_EJERCICIOS = 16;
+const listaDe = c => c.sesion ? db.activa.items : db.plan.dias[c.dia].items;
+function abrirAnadir(ctx) {
+  const dentro = listaDe(ctx).map(i => i.id);
+  if (dentro.length >= MAX_EJERCICIOS) return avisar(`El máximo son ${MAX_EJERCICIOS} ejercicios.`);
+  const libres = EJERCICIOS.filter(x => x.patron !== 'intervalo' && !dentro.includes(x.id)), l = libres.filter(x => !x.mol.some(m => db.perfil.molestias.includes(m)));
+  abrirHoja(`${cabHoja('Añadir ejercicio')}<p style="margin-bottom:14px">${ctx.sesion ? 'Se añade solo a la sesión de hoy, después del ejercicio actual.' : 'Se queda en tu plan, en este día.'}${l.length < libres.length ? ' No aparecen los que pueden cargar tus molestias.' : ''}</p>
+  <label class="campo"><span>Buscar</span><input type="search" id="buscaAnadir" autocomplete="off"></label>
+  <div class="tira" style="margin-top:12px" role="radiogroup" aria-label="Músculo">${['', ...new Set(l.map(x => x.musculo))].map(m => `<label class="op"><input type="radio" name="grupoAnadir" value="${m}" ${m ? '' : 'checked'}>${m || 'Todos'}</label>`).join('')}</div>
+  <div id="listaAnadir"></div>`, { ...ctx, lista: l });
+  pintarAnadir();
+}
+const pintarAnadir = () => { $('#listaAnadir').innerHTML = listaEjercicios(hojaCtx.lista, $('#buscaAnadir').value, $('[name=grupoAnadir]:checked').value, 'elegirNuevo'); };
+function elegirNuevo(id) {
+  const c = hojaCtx, l = listaDe(c), ej = porId(id), it = conFormato({ id }, 'continuo', db.perfil);
+  if (c.sesion) l.splice(db.activa.pos + 1, 0, preparar(it));
+  else l.splice(ej.unidad !== 'min' && porId(l.at(-1).id).unidad === 'min' ? l.length - 1 : l.length, 0, it); // el cardio sigue al final
+  salvar(); hoja.close(); pintar(); avisar(c.sesion ? `${ej.nombre} es el siguiente` : `${ej.nombre} añadido a tu plan`);
+}
+async function quitarDeSesion() {
+  const a = db.activa, it = actual(), n = porId(it.id).nombre;
+  if (a.items.length === 1) return avisar('Es el único ejercicio. Añade otro antes de quitarlo.');
+  if ((it.desde || it.hechas.some(s => s.ok)) && !await preguntar(`¿Quitar ${n}?`, 'Se pierde lo que has apuntado hoy en este ejercicio.', 'Quitar ejercicio', true)) return;
+  if (db.activa !== a || actual() !== it) return;
+  if (reloj && reloj.tipo !== 'descanso') pararReloj();
+  a.items.splice(a.pos, 1); a.pos = Math.min(a.pos, a.items.length - 1); editando = null;
+  salvar(); pintar(true); avisar(`${n} quitado de hoy`);
+}
+function quitarDelPlan(dia, k) {
+  const l = db.plan.dias[dia].items;
+  if (l.length === 1) return avisar('Es el único ejercicio del día. Añade otro antes de quitarlo.');
+  const [it] = l.splice(k, 1); salvar(); hoja.close(); pintar(); avisar(`${porId(it.id).nombre} quitado de tu plan`);
 }
 
 /* ---------- Días sueltos ---------- */
@@ -425,11 +465,12 @@ function vSesion() {
   const a = db.activa, it = a.items[a.pos], ej = porId(it.id), sug = sugerencia(it, db.perfil, db.sesiones);
   return `<div class="cab"><button class="enlace" data-a="salir">Salir</button><span class="suave">${a.pos + 1} de ${a.items.length}</span><button class="enlace" data-a="terminar">Terminar</button></div>
   <div class="bar viva">${a.items.map((x, k) => { const ok = x.hechas.every(s => s.ok); return `<button data-a="pos" data-v="${k}" class="${ok ? 'hecho' : ''}" ${k === a.pos ? 'aria-current="step"' : ''} aria-label="${k + 1}. ${esc(porId(x.id).nombre)}${ok ? ', hecho' : ''}">${disco(x, k)}</button>`; }).join('')}</div>
-  <h1>${esc(ej.nombre)}</h1><p style="margin:8px 0 16px"><b>${objetivoTexto(it)}</b>${ej.lado ? ' por lado' : ''}${it.descanso ? `, ${it.descanso} s de descanso` : ''}</p>
-  <div style="margin-bottom:16px">${botonesCambio(ej, 'cambiarSesion')}${it.hechas.some(s => s.ok) ? '' : selectorFormato(it)}</div>
+  <h1>${esc(ej.nombre)}</h1><p style="margin:8px 0 16px"><b>${objetivoTexto(it)}</b>${ej.unidad === 'min' && !it.int ? ' orientativos' : ''}${ej.lado ? ' por lado' : ''}${it.descanso ? `, ${it.descanso} s de descanso` : ''}</p>
+  <div style="margin-bottom:16px">${botonesCambio(ej, 'cambiarSesion')}${it.desde || it.hechas.some(s => s.ok) ? '' : selectorFormato(it)}</div>
   <div id="series">${vSeries()}</div>
   ${a.pos === 0 && !it.hechas.some(s => s.ok) ? `<p class="chico" style="margin-top:8px"><b>Calienta antes.</b> ${CALENTAR}</p>` : ''}
   <p class="${sug.tipo === 'subir' ? 'bien' : 'suave'}" style="margin:12px 0 20px">${it.formato ? 'Ve fuerte en el trabajo y muy suave en la pausa. Baja el ritmo si no puedes mantener la técnica.' : esc(sug.texto)}</p>
+  <div class="par" style="margin-bottom:24px"><button class="btn" data-a="anadir">Añadir ejercicio</button><button class="btn" data-a="quitarEjercicio">Quitar este</button></div>
   ${video(ej)}${ficha(ej)}
   <div class="par" style="margin-top:28px"><button class="btn" data-a="pos" data-v="${a.pos - 1}" ${a.pos ? '' : 'disabled style="visibility:hidden"'}>Anterior</button>${a.pos < a.items.length - 1 ? `<button class="btn" data-a="pos" data-v="${a.pos + 1}">Siguiente</button>` : '<button class="btn pri" data-a="terminar">Terminar</button>'}</div>`;
 }
@@ -438,15 +479,22 @@ function vSeries() {
   const a = db.activa, it = a.items[a.pos], ej = porId(it.id), sig = it.hechas.findIndex(s => !s.ok), act = editando ?? sig;
   const kgTxt = ej.asistido ? 'Ayuda (kg)' : ej.eq.includes('mancuernas') ? (ej.una ? 'Mancuerna (kg)' : 'Kg por mancuerna') : 'Peso (kg)';
   const rueda = (c, t, v) => `<div class="linea"><label for="i-${c}">${t}</label><div class="rueda"><button data-a="mas" data-c="${c}" data-v="-1" aria-label="Menos ${UNIDAD_CORTA[c] ?? ''}">−</button><input id="i-${c}" data-c="${c}" inputmode="decimal" enterkeyhint="done" autocomplete="off" value="${String(v).replace('.', ',')}"><button data-a="mas" data-c="${c}" data-v="1" aria-label="Más ${UNIDAD_CORTA[c] ?? ''}">+</button></div></div>`;
-  const filas = it.hechas.map((s, k) => k === act && it.int
+  const libre = ej.unidad === 'min' && !it.int, varios = it.hechas.length > 1, parte = it.int ? 'Bloque' : libre ? 'Tramo' : 'Serie';
+  const filas = it.hechas.map((s, k) => k === act && it.desde
+    ? '<div class="serie"><h3>Cronómetro en marcha</h3><p style="margin-top:6px">Sigue el tiempo que quieras. Al terminar, pulsa «Apuntar» y se guardan los minutos que hayas hecho.</p><button class="enlace chico" data-a="cancelarLibre">Cancelar cronómetro</button></div>'
+    : k === act && libre
+    ? `<div class="serie"><div class="cab"><h3>${varios ? `Tramo ${k + 1} de ${it.hechas.length}` : 'Lo que has hecho'}</h3></div><div class="ajustes">${rueda('reps', 'Minutos', s.reps)}</div>
+      <div class="par" style="margin-bottom:8px"><button class="btn" data-a="mas" data-c="reps" data-v="5">+5 min</button><button class="btn" data-a="mas" data-c="reps" data-v="10">+10 min</button></div>
+      <div class="pila"><button class="btn pri" data-a="hecha">${s.ok ? 'Guardar cambios' : 'Apuntar minutos'}</button>${s.ok ? '' : '<button class="btn" data-a="libre">Empezar cronómetro</button>'}</div></div>`
+    : k === act && it.int
     ? `<div class="serie pila"><h3>${FORMATOS[it.formato]}${it.hechas.length > 1 ? `, bloque ${k + 1} de ${it.hechas.length}` : ''}</h3><button class="btn pri" data-a="intervalos">Empezar ${FORMATOS[it.formato]}</button><button class="btn" data-a="hecha">Marcar como hecho</button></div>`
     : k === act
     ? `<div class="serie"><div class="cab"><h3>Serie ${k + 1} de ${it.hechas.length}</h3></div><div class="ajustes">${ej.k ? rueda('kg', kgTxt, s.kg ?? 0) : ''}${rueda('reps', UNIDAD[ej.unidad], s.reps)}</div>
       <div class="${ej.unidad === 'reps' ? 'pila' : 'par'}">${ej.unidad === 'reps' ? '' : `<button class="btn" data-a="crono">Cronometrar</button>`}<button class="btn pri" data-a="hecha">${s.ok ? 'Guardar cambios' : 'Serie hecha'}</button></div>${ej.eq.includes('barra') ? `<div id="discos" style="margin-top:14px">${dibujoBarra(s.kg ?? 0)}</div>` : ''}</div>`
-    : `<button class="fila ${s.ok ? 'hecha' : ''}" data-a="editar" data-v="${k}"><span class="nom">${it.int ? 'Bloque' : 'Serie'} ${k + 1}</span><span class="dato">${serieTexto(ej, s)}</span></button>`).join('');
+    : `<button class="fila ${s.ok ? 'hecha' : ''}" data-a="editar" data-v="${k}"><span class="nom">${libre && !varios ? 'Hecho' : `${parte} ${k + 1}`}</span><span class="dato">${serieTexto(ej, s)}</span></button>`).join('');
   const fin = sig === -1 && editando == null, ultimo = a.pos === a.items.length - 1;
   return `<div class="caja">${filas}</div>${fin ? `<button class="btn pri ancho" style="margin-top:12px" ${ultimo ? 'data-a="terminar"' : `data-a="pos" data-v="${a.pos + 1}"`}>${ultimo ? 'Terminar sesión' : `Siguiente: ${esc(porId(a.items[a.pos + 1].id).nombre)}`}</button>` : ''}
-  <div class="cab"><button class="enlace chico" data-a="otraSerie">${it.int ? 'Añadir otro bloque' : 'Añadir serie'}</button>${it.hechas.length > 1 && !it.hechas.at(-1).ok ? '<button class="enlace chico" data-a="quitarSerie">Quitar la última</button>' : ''}</div>`;
+  ${it.desde ? '' : `<div class="cab"><button class="enlace chico" data-a="otraSerie">${it.int ? 'Añadir otro bloque' : libre ? 'Añadir otro tramo' : 'Añadir serie'}</button>${it.hechas.length > 1 && !it.hechas.at(-1).ok ? '<button class="enlace chico" data-a="quitarSerie">Quitar la última</button>' : ''}</div>`}`;
 }
 const pintarSeries = () => { $('#series').innerHTML = vSeries(); const b = $('.viva [aria-current]'), ok = actual().hechas.every(s => s.ok);
   if (b) { b.classList.toggle('encaja', ok && !b.classList.contains('hecho')); b.classList.toggle('hecho', ok); } };
@@ -456,7 +504,7 @@ const indiceSerie = () => editando ?? actual().hechas.findIndex(s => !s.ok);
 function ponerValor(c, v) {
   const it = actual(), k = indiceSerie(), s = it.hechas[k];
   if (!s || !Number.isFinite(v)) return;
-  s[c] = c === 'kg' ? Math.min(1000, Math.max(0, Math.round(v * 100) / 100)) : Math.min(3600, Math.max(0, Math.round(v)));
+  s[c] = c === 'kg' ? Math.min(1000, Math.max(0, Math.round(v * 100) / 100)) : Math.min(porId(it.id).unidad === 'min' ? 600 : 3600, Math.max(0, Math.round(v)));
   if (c === 'kg' && !s.ok) it.hechas.slice(k + 1).forEach(x => { if (!x.ok) x.kg = s.kg; });
   salvar();
   const i = $(`#i-${c}`); if (i) i.value = String(s[c]).replace('.', ',');
@@ -494,6 +542,30 @@ function latidoIntervalo() {
   $('#tp').style.transform = `scaleX(${f.resta / (f.fase === 'prep' ? 10 : reloj.int[f.fase])})`;
   $('#tt').textContent = `0:${String(Math.ceil(f.resta)).padStart(2, '0')}`;
 }
+/* Cardio sin tiempo fijo: cuenta hacia arriba. La hora de inicio se guarda, así sobrevive si se cierra la app. */
+const OLVIDADO = 4 * 3600e3;
+function correrLibre() {
+  const it = actual();
+  prepararAudio(); clearInterval(tic);
+  reloj = { tipo: 'libre', desde: it.desde, meta: it.max * 60, avisado: Date.now() - it.desde >= it.max * 60000 };
+  barraDescanso.hidden = false;
+  barraDescanso.innerHTML = '<i id="tp"></i><div><span class="t"><small>Llevas</small><span id="tt"></span></span><button class="btn" data-a="apuntarLibre">Apuntar</button></div>';
+  tic = setInterval(latido, 250); latido();
+}
+function latidoLibre() {
+  const s = Math.max(0, Math.floor((Date.now() - reloj.desde) / 1000));
+  $('#tt').textContent = mmss(s); $('#tp').style.transform = `scaleX(${Math.min(1, s / reloj.meta)})`;
+  if (s >= reloj.meta && !reloj.avisado) { reloj.avisado = true; pitar(); avisar(`${reloj.meta / 60} minutos. Sigue si te apetece.`); }
+}
+/** Pasa el cronómetro a minutos apuntados. Si se quedó olvidado horas, no apunta nada. */
+function cerrarLibre(it) {
+  if (!it.desde) return;
+  const ms = Date.now() - it.desde, s = it.hechas.find(x => !x.ok); delete it.desde;
+  if (reloj?.tipo === 'libre') pararReloj();
+  if (s && ms < OLVIDADO) { s.reps = Math.max(1, Math.round(ms / 60000)); s.ok = true; }
+  else if (s) avisar('El cronómetro llevaba horas en marcha. Apunta los minutos a mano.');
+  editando = null; salvar();
+}
 function pararReloj() { delete barraDescanso.dataset.fase; reloj = null; clearInterval(tic); barraDescanso.hidden = true; }
 function pintarReloj() {
   barraDescanso.hidden = false;
@@ -503,6 +575,7 @@ function pintarReloj() {
 function latido() {
   if (!reloj) return;
   if (reloj.tipo === 'intervalo') return latidoIntervalo();
+  if (reloj.tipo === 'libre') return latidoLibre();
   const q = Math.max(0, Math.ceil((reloj.fin - Date.now()) / 1000));
   $('#tt').textContent = `${Math.floor(q / 60)}:${String(q % 60).padStart(2, '0')}`;
   $('#tp').style.transform = `scaleX(${Math.min(1, q / reloj.total)})`;
@@ -523,6 +596,7 @@ async function mantenerPantalla() { try { bloqueo = await navigator.wakeLock?.re
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (vista === 'sesion' && db.activa || vista === 'hiitSesion' && db.hiitActiva?.desde)) mantenerPantalla(); });
 
 async function terminar() {
+  if (db.activa.items.some(i => i.desde)) { db.activa.items.forEach(cerrarLibre); pintar(); }
   const a = db.activa, faltan = a.items.flatMap(i => i.hechas).filter(s => !s.ok).length;
   const items = a.items.map(i => ({ id: i.id, ...(i.formato ? { formato: i.formato } : {}), series: i.hechas.filter(s => s.ok).map(({ kg, reps }) => ({ kg, reps })) })).filter(i => i.series.length);
   if (!items.length) return descartar('No has registrado ninguna serie. Si sales ahora, la sesión no se guarda.');
@@ -606,7 +680,13 @@ const acciones = {
   ficha: (v, d) => abrirFicha(v, d.dia, d.k),
   cambiar: (_, d) => abrirCambio({ dia: +d.dia, k: +d.k, motivo: d.m }),
   cambiarSesion: (_, d) => abrirCambio({ sesion: true, motivo: d.m }),
-  elegir, exportar, terminar,
+  elegir, elegirNuevo, exportar, terminar,
+  anadir: (_, d) => abrirAnadir(d.dia == null ? { sesion: true } : { dia: +d.dia }),
+  quitarEjercicio: quitarDeSesion,
+  quitarDelPlan: (_, d) => quitarDelPlan(+d.dia, +d.k),
+  libre: () => { actual().desde = Date.now(); salvar(); pintar(); },
+  apuntarLibre: () => { cerrarLibre(actual()); pintar(); },
+  cancelarLibre: () => { delete actual().desde; pararReloj(); salvar(); pintar(); },
   suelto: v => abrirSuelto(v, Math.floor(Math.random() * 1e6)),
   empezarSuelto: v => { const d = hojaCtx.suelto; hoja.close(); empezar(0, v === 'casa', d); },
   empezar: v => empezar(+v, false),
@@ -633,10 +713,11 @@ const acciones = {
 };
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-a]'); if (b) acciones[b.dataset.a]?.(b.dataset.v, b.dataset, b); });
 document.addEventListener('focusin', ev => { if (ev.target.matches('.rueda input')) ev.target.select(); });
-document.addEventListener('input', ev => { if (ev.target.id === 'busca') { filtro = ev.target.value; $('#lista').innerHTML = listaEjercicios(); } });
+document.addEventListener('input', ev => { if (ev.target.id === 'buscaAnadir') pintarAnadir(); else if (ev.target.id === 'busca') { filtro = ev.target.value; $('#lista').innerHTML = listaEjercicios(); } });
 document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.matches('.rueda input')) { const v = numero(t.value); if (Number.isFinite(v)) ponerValor(t.dataset.c, v); else { t.value = String(actual().hechas[indiceSerie()][t.dataset.c] ?? 0).replace('.', ','); avisar('Escribe un número.'); } }
+  else if (t.name === 'grupoAnadir') pintarAnadir();
   else if (t.name === 'musculo') { musculo = t.value; $('#lista').innerHTML = listaEjercicios(); }
   else if (t.id === 'grafEj') { graficaDe = t.value; montarGraficas(); }
   else if (t.id === 'archivo' && t.files[0]) { importar(t.files[0]); t.value = ''; }

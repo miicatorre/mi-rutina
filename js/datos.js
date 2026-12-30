@@ -33,7 +33,7 @@ const sesionOk = s => s && sueltaOk(s) && typeof s.nombre === 'string' && entre(
   && lista(s.items, i => i && !!porId(i.id) && formatoOk(i) && lista(i.series, serieOk));
 const activaOk = a => a && sueltaOk(a) && typeof a.nombre === 'string' && Number.isInteger(a.dia) && entre(a.dia, 0, 6) && entre(a.inicio, 0, 1e14) && Array.isArray(a.items) && a.items.length > 0
   && Number.isInteger(a.pos) && entre(a.pos, 0, a.items.length - 1)
-  && a.items.every(i => itemOk(i) && lista(i.hechas, s => serieOk(s) && typeof s.ok === 'boolean') && i.hechas.length > 0);
+  && a.items.every(i => itemOk(i) && (i.desde === undefined || entre(i.desde, 0, 1e14)) && lista(i.hechas, s => serieOk(s) && typeof s.ok === 'boolean') && i.hechas.length > 0);
 
 const idsOk = l => lista(l, id => !!porId(id)) && l.length > 0 && l.length <= 20;
 const hiitOk = c => c && en(TIPOS, c.formato) && en(FOCOS, c.foco) && ['', 'mancuernas'].includes(c.material) && MINUTOS.includes(c.minutos) && entre(c.trabajo, ...TOPES.trabajo) && entre(c.pausa, ...TOPES.pausa)
