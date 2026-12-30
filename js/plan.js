@@ -20,6 +20,12 @@ const DIAS_INSULINA = {
   cuerpoB: ['bisagra', 'traccion-v', 'empuje-v', 'zancada', 'traccion-h', 'core', 'empuje-h', 'gemelo'],
   cuerpoC: ['gluteo', 'empuje-h', 'traccion-v', 'cuadriceps', 'femoral', 'core', 'traccion-h', 'lateral'],
 };
+// Al final de la fuerza, antes del cardio: poco volumen para lo que los grandes ejercicios trabajan solo de paso.
+// El abdomen va en todos los de cuerpo completo aunque no quepa en el tiempo elegido.
+const ESPECIFICOS = {
+  cuerpoA: ['core', 'biceps', 'lateral'], cuerpoB: ['core', 'triceps', 'gemelo'], cuerpoC: ['core', 'biceps', 'triceps'],
+  torsoA: ['biceps', 'triceps'], torsoB: ['biceps', 'triceps'], piernaA: ['gemelo'], piernaB: ['gemelo'], empuje: ['triceps', 'lateral'], traccion: ['biceps', 'posterior'],
+};
 
 const DIAS = {
   cuerpoA: ['Cuerpo completo A', ['sentadilla', 'empuje-h', 'traccion-h', 'bisagra', 'core', 'lateral', 'biceps', 'triceps']],
@@ -62,6 +68,7 @@ export function analizar(p) {
   if (p.nivel === 1 && p.dias >= 5) ajustes.push('Para empezar suelen bastar 3 días. Si te notas muy cansado, baja los días en tu perfil.');
   const insulina = !!p.salud?.includes('insulina'), d = p.deporte, deporteFuerte = d?.intensidad === 2 ? d.dias.length : 0;
   if (insulina) ajustes.push('Por la resistencia a la insulina, cada sesión trabaja primero los músculos grandes y termina con cardio. Complementa tu tratamiento, no lo sustituye.');
+  if (insulina && p.minutos >= 45) ajustes.push('Antes del cardio hay ejercicios cortos para brazos, hombros o gemelos. Por eso la sesión suele durar entre 5 y 15 minutos más de lo que elegiste; si vas con prisa, sáltate esos primero.');
   if (deporteFuerte >= 2) ajustes.push(`${d.nombre} ya te da ${deporteFuerte} días de esfuerzo fuerte, así que el cardio de las sesiones es a ritmo continuo.`);
   if (d && p.dias + d.dias.length > 6) ajustes.push(`Entre la fuerza y ${d.nombre} no te queda descanso suficiente. Con 2 o 3 días de fuerza basta para progresar.`);
   return { objetivo, menor, mayor, senior, sinImpacto, insulina, deporteFuerte, imc: i, ajustes };
@@ -139,10 +146,30 @@ export function azar(s) {
   return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 2 ** 32; };
 }
 
+const candidatosDe = (p, a) => EJERCICIOS.filter(x => x.nivel <= p.nivel && apto(x, p, undefined, a)
+  && !(x.eq.includes('barra') && x.k && pesoInicial(x, p, 10) < 20));
+
+/** Añade los específicos a un plan, nuevo o ya guardado, sin tocar lo que tiene. Solo una vez. Devuelve si lo ha cambiado. */
+export function ponerEspecificos(plan, p) {
+  const a = analizar(p);
+  if (!a.insulina || p.minutos < 45 || plan.especificos || plan.dias.length !== p.dias) return false;
+  const rnd = azar(plan.semilla + 7919), lista = candidatosDe(p, a), veces = id => plan.dias.flatMap(d => d.items).filter(i => i.id === id).length;
+  plan.dias.forEach((d, n) => {
+    for (const patron of ESPECIFICOS[SEMANAS[p.dias][n]]) {
+      if (d.items.some(i => porId(i.id).patron === patron)) continue;
+      const nota = x => rnd() - veces(x.id) * 4 + (x.eq.length && !(p.lugar === 'gym' && x.eq.includes('banda')) ? 5 : 0);
+      const ej = lista.filter(x => x.patron === patron).map(x => [nota(x), x]).sort((x, y) => y[0] - x[0])[0]?.[1];
+      if (!ej) continue;
+      const cardio = d.items.findIndex(i => porId(i.id).unidad === 'min');
+      d.items.splice(cardio < 0 ? d.items.length : cardio, 0, patron === 'core' ? prescripcion(ej, p, a) : { ...prescripcion(ej, p, a), series: 2 });
+    }
+  });
+  plan.especificos = true;
+  return true;
+}
+
 export function generarPlan(p, semilla = 1) {
-  const a = analizar(p), rnd = azar(semilla), usados = new Map();
-  const candidatos = EJERCICIOS.filter(x => x.nivel <= p.nivel && apto(x, p, undefined, a)
-    && !(x.eq.includes('barra') && x.k && pesoInicial(x, p, 10) < 20));
+  const a = analizar(p), rnd = azar(semilla), usados = new Map(), candidatos = candidatosDe(p, a);
   const nota = ej => {
     let n = rnd() * 2.5 - (usados.get(ej.id) || 0) * 4;
     if (ej.eq.length && !(p.lugar === 'gym' && ej.eq.includes('banda'))) n += 5;
@@ -182,7 +209,9 @@ export function generarPlan(p, semilla = 1) {
     while (final.length && !final[0].formato && final[0].max > 4 && duracion([...items, ...final]) > p.minutos) final[0].min = --final[0].max;
     return { nombre, items: [...items, ...final] };
   });
-  return { semilla, dias };
+  const plan = { semilla, dias };
+  ponerEspecificos(plan, p);
+  return plan;
 }
 
 const TRACCION = new Set(['traccion-h', 'traccion-v']); // la espalda alta también trabaja en los de hombro posterior

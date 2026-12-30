@@ -1,5 +1,5 @@
 import { EJERCICIOS, porId } from './ejercicios.js';
-import { OBJETIVOS, MATERIAL, MOLESTIAS, FORMATOS, conFormato, intensoApto, faseDe, analizar, generarPlan, alternativas, prescripcion, duracion, apto, paso } from './plan.js';
+import { OBJETIVOS, MATERIAL, MOLESTIAS, FORMATOS, conFormato, intensoApto, faseDe, analizar, generarPlan, ponerEspecificos, alternativas, prescripcion, duracion, apto, paso } from './plan.js';
 import { FOCOS, TIPOS, MINUTOS, TIEMPOS, LIMITES, zona, nombreHiit, configInicial, crearHiit, alternativasHiit, pasos, segundos, enMomento, inicioDe } from './hiit.js';
 import { SALUD, DIAS_SEMANA, INTENSIDAD, DURACIONES, META, FUENTES, repartir, minutosSemana } from './semana.js';
 import { sugerencia, historial, marca, records, recordsNuevos, volumen, unoRM, discosPorLado, num } from './progreso.js';
@@ -15,6 +15,9 @@ const UNIDAD = { reps: 'Repeticiones', seg: 'Segundos', min: 'Minutos' };
 const CALENTAR = 'Cinco minutos de cardio suave, movilidad de hombros y cadera, y una o dos series ligeras del primer ejercicio.';
 
 let db = cargar();
+// Los planes guardados antes de esta mejora reciben los específicos sin perder los cambios hechos a mano.
+const alDia = () => { if (db.plan && ponerEspecificos(db.plan, db.perfil)) guardar(db); };
+alDia();
 let vista = 'hoy', diaElegido = null, editando = null, filtro = '', musculo = '', graficaDe = null;
 let montada = false; // la barra solo se carga con animación al abrir la app
 let hojaCtx = null, reloj = null, tic = null, audio = null, bloqueo = null;
@@ -550,7 +553,7 @@ async function importar(f) {
   try {
     const nuevo = validarCopia(await f.text());
     if (db.perfil && !await preguntar('¿Recuperar esta copia?', `Tiene ${nuevo.sesiones.length + nuevo.hiits.length} sesiones. Sustituirá todos los datos que hay ahora en este dispositivo.`, 'Recuperar copia')) return;
-    db = nuevo; clearInterval(ticHiit); asentarHiit(); pararReloj(); salvar(); vista = 'hoy'; diaElegido = null; pintar(true); avisar('Copia recuperada');
+    db = nuevo; alDia(); clearInterval(ticHiit); asentarHiit(); pararReloj(); salvar(); vista = 'hoy'; diaElegido = null; pintar(true); avisar('Copia recuperada');
   } catch (e) { avisar(e.message); }
 }
 

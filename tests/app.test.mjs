@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EJERCICIOS, porId } from '../js/ejercicios.js';
-import { analizar, generarPlan, alternativas, pesoInicial, duracion, apto, conFormato, faseDe } from '../js/plan.js';
+import { analizar, generarPlan, ponerEspecificos, alternativas, pesoInicial, duracion, apto, conFormato, faseDe } from '../js/plan.js';
 import { sugerencia, discosPorLado, records, recordsNuevos, unoRM, volumen } from '../js/progreso.js';
 import { crearHiit, configInicial, pasos, segundos, enMomento, alternativasHiit, zona, MINUTOS, TIEMPOS, FOCOS } from '../js/hiit.js';
 import { repartir, minutosSemana, FUENTES } from '../js/semana.js';
@@ -224,7 +224,9 @@ test('resistencia a la insulina: músculos grandes, 10-12 repeticiones y cardio 
     for (const d of plan.dias) {
       assert.ok(d.items.filter(i => porId(i.id).unidad !== 'min').length >= 6, `${d.nombre}: ${d.items.length} ejercicios`);
       assert.equal(porId(d.items.at(-1).id).unidad, 'min'); assert.equal(d.items.at(-1).formato, undefined);
-      assert.ok(duracion(d.items) <= 60);
+      const pats = d.items.map(i => porId(i.id).patron), extra = new Set({ A: ['biceps', 'lateral'], B: ['triceps', 'gemelo'], C: ['biceps', 'triceps'] }[d.nombre.at(-1)]);
+      assert.ok([...extra, 'core'].every(x => pats.includes(x)), `${d.nombre}: ${pats}`);
+      assert.ok(duracion(d.items.filter(i => ![...extra, 'core'].includes(porId(i.id).patron))) <= 60); assert.ok(duracion(d.items) <= 80, `${d.nombre} ${duracion(d.items)} min`);
       for (const i of d.items) { const x = porId(i.id), g = zona(x); series[g] = (series[g] ?? 0) + i.series; if (x.patron === 'sentadilla' && x.k) assert.deepEqual([i.min, i.max], [10, 12]); }
     }
     for (const g of ['pierna', 'empuje', 'tiron']) assert.ok(series[g] >= (nivel === 1 ? 6 : 10), `${g} ${series[g]} nivel ${nivel}`);
@@ -263,5 +265,25 @@ test('muñecos animados: huesos de longitud fija, sin saltos y dentro de la esce
       if (antes) pts.forEach((p, i) => assert.ok(d(p, antes[i]) < 14, `${id}: salto de ${d(p, antes[i]).toFixed(1)} en ${t.toFixed(2)}`));
       antes = pts;
     }
+  }
+});
+
+test('un plan ya guardado recibe los específicos una vez y conserva lo demás', () => {
+  const p = P({ objetivo: 'grasa', salud: ['insulina'], deporte: TKD }), plan = generarPlan(p, 3);
+  delete plan.especificos;
+  for (const d of plan.dias) d.items = d.items.filter(i => !['biceps', 'triceps', 'lateral', 'gemelo'].includes(porId(i.id).patron));
+  plan.dias[0].items[0].series = 5; // cambio a mano
+  const antes = structuredClone(plan);
+  assert.ok(ponerEspecificos(plan, p));
+  plan.dias.forEach((d, n) => {
+    assert.deepEqual(d.items.filter(i => antes.dias[n].items.some(x => x.id === i.id)), antes.dias[n].items);
+    assert.equal(d.items.length, antes.dias[n].items.length + 2); assert.equal(porId(d.items.at(-1).id).unidad, 'min');
+  });
+  const uno = structuredClone(plan); assert.equal(ponerEspecificos(plan, p), false); assert.deepEqual(plan, uno);
+  assert.equal(validarCopia(JSON.stringify({ ...vacio(), perfil: p, plan })).plan.especificos, true);
+  const q = P({ objetivo: 'grasa' }), otro = generarPlan(q); assert.equal(ponerEspecificos(otro, q), false);
+  for (const lugar of ['gym', 'casa']) for (const dias of [2, 3, 4, 5, 6]) for (const minutos of [30, 45, 75]) {
+    const x = P({ lugar, dias, minutos, salud: ['insulina'] }), g = generarPlan(x, 5); validarCopia(JSON.stringify({ ...vacio(), perfil: x, plan: g }));
+    for (const d of g.dias) assert.equal(new Set(d.items.map(i => i.id)).size, d.items.length, 'repetido');
   }
 });
