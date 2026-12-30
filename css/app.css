@@ -106,6 +106,8 @@ fieldset.menor{margin-top:20px}.menor legend{font-size:1.25rem;margin-bottom:8px
 .rueda button{height:56px;border-radius:6px;background:var(--acero);border:1px solid var(--linea);font-size:1.75rem;line-height:1;text-align:center;transition:transform .14s var(--sale)}.rueda button:active{transform:scale(.94);background:var(--placa2)}
 .rueda input{width:100%;height:56px;border:0;background:none;text-align:center;font:600 3rem/1 var(--cond);letter-spacing:-.02em;padding:0;border-radius:6px}
 .barra{display:block;width:calc(100% + 20px);margin-left:-20px;height:auto;max-height:112px}.barra text{font:600 13px var(--cond);fill:var(--hierro);text-anchor:middle}
+.ed{display:grid;grid-template-columns:auto 1fr 1fr 44px;gap:8px 10px;align-items:center}.ed.sin{grid-template-columns:auto 1fr 44px}.ed span{font-size:.9375rem;color:var(--suave)}.ed b{font-weight:500}
+.ed input{width:100%;min-width:0;height:52px;border:1px solid var(--suave);border-radius:6px;background:var(--placa);text-align:center;font:600 1.75rem/1 var(--cond)}.ed button{height:52px;font-size:1.5rem;text-align:center}
 .hecha .dato::before{content:"✓ ";color:var(--bien)}
 /* Reloj */
 #descanso{position:fixed;inset:auto 0 0;z-index:6;background:var(--hierro);color:var(--inverso);padding:14px 20px calc(14px + var(--sb));overflow:hidden}

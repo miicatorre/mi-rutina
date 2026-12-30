@@ -6,7 +6,7 @@ import { sugerencia, discosPorLado, records, recordsNuevos, unoRM, volumen } fro
 import { crearHiit, configInicial, pasos, segundos, enMomento, alternativasHiit, zona, MINUTOS, TIEMPOS, FOCOS } from '../js/hiit.js';
 import { repartir, minutosSemana, FUENTES } from '../js/semana.js';
 import { MONIGOTES, postura, resaltado } from '../js/monigotes.js';
-import { vacio, validarCopia, cargar, guardar, erroresPerfil } from '../js/datos.js';
+import { vacio, validarCopia, cargar, guardar, erroresPerfil, errorSesion } from '../js/datos.js';
 
 const P = (x = {}) => ({ objetivo: 'musculo', edad: 30, altura: 170, peso: 68, sexo: '', nivel: 2, dias: 3, minutos: 60, lugar: 'gym', material: [], molestias: [], ...x });
 const S = (id, series, fin = 1) => ({ nombre: 'x', dia: 0, inicio: 0, fin, items: [{ id, series: series.map(([kg, reps]) => ({ kg, reps })) }] });
@@ -318,4 +318,16 @@ test('cardio con tiempo libre: cuenta lo que se hace y recuerda la última vez',
   const activa = { nombre: 'A', dia: 0, inicio: 1, pos: 0, items: [{ ...it, desde: 5, hechas: [{ kg: null, reps: 15, ok: false }] }] };
   assert.equal(validarCopia(JSON.stringify({ ...vacio(), activa })).activa.items[0].desde, 5);
   activa.items[0].desde = 'x'; assert.throws(() => validarCopia(JSON.stringify({ ...vacio(), activa })));
+});
+
+test('corregir una sesión terminada: valida lo escrito', () => {
+  const s = { nombre: 'A', dia: 0, inicio: 1, fin: 60001, items: [{ id: 'press-banca', series: [{ kg: 40, reps: 10 }] }, { id: 'cinta', series: [{ kg: null, reps: 32 }] }] };
+  const con = f => { const c = structuredClone(s); f(c); return errorSesion(c); };
+  assert.equal(errorSesion(s), '');
+  assert.match(con(c => { c.items[0].series[0].kg = 'x'; }), /peso/); assert.match(con(c => { c.items[0].series[0].reps = 0; }), /repeticiones/);
+  assert.match(con(c => { c.items[1].series[0].reps = 601; }), /minutos/); assert.match(con(c => { c.items = []; }), /vacía/); assert.match(con(c => { c.inicio = NaN; }), /duración/);
+});
+test('la versión de la app y la de la caché coinciden', async () => {
+  const { readFile } = await import('node:fs/promises'), leer = f => readFile(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.equal((await leer('js/app.js')).match(/VERSION = (\d+)/)[1], (await leer('sw.js')).match(/rutina-(\d+)/)[1]);
 });

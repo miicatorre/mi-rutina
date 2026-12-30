@@ -55,6 +55,19 @@ export function validarCopia(texto) {
   return { v: 1, perfil: d.perfil, plan: d.plan, sesiones: d.sesiones, pesos: d.pesos, activa: d.activa ?? null, hiit: d.hiit ?? null, hiitActiva: d.hiitActiva ?? null, hiits: d.hiits ?? [], actividad: d.actividad ?? [] };
 }
 
+/** Comprueba una sesión terminada tras corregirla. Devuelve un texto si hay algo mal. */
+export function errorSesion(s) {
+  for (const i of s.items) {
+    const ej = porId(i.id), tope = ej.unidad === 'min' ? 600 : 3600;
+    for (const x of i.series) {
+      if (ej.k ? !entre(x.kg, 0, 1000) : x.kg !== null) return `${ej.nombre}: el peso debe estar entre 0 y 1000 kg.`;
+      if (!Number.isInteger(x.reps) || !entre(x.reps, 1, tope)) return `${ej.nombre}: escribe un número entero de ${{ reps: 'repeticiones', seg: 'segundos', min: 'minutos' }[ej.unidad]}, entre 1 y ${tope}.`;
+    }
+  }
+  if (!s.items.some(i => i.series.length)) return 'La sesión se quedaría vacía. Si no la quieres, bórrala desde el historial.';
+  return sesionOk(s) ? '' : 'La duración debe estar entre 1 y 600 minutos.';
+}
+
 export function cargar(almacen = localStorage) {
   const t = almacen.getItem(CLAVE);
   if (!t) return vacio();
