@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EJERCICIOS, porId } from '../js/ejercicios.js';
-import { analizar, generarPlan, ponerEspecificos, alternativas, pesoInicial, duracion, apto, conFormato, faseDe } from '../js/plan.js';
+import { analizar, generarPlan, ponerEspecificos, diaSuelto, SUELTOS, alternativas, pesoInicial, duracion, apto, conFormato, faseDe } from '../js/plan.js';
 import { sugerencia, discosPorLado, records, recordsNuevos, unoRM, volumen } from '../js/progreso.js';
 import { crearHiit, configInicial, pasos, segundos, enMomento, alternativasHiit, zona, MINUTOS, TIEMPOS, FOCOS } from '../js/hiit.js';
 import { repartir, minutosSemana, FUENTES } from '../js/semana.js';
@@ -286,4 +286,26 @@ test('un plan ya guardado recibe los específicos una vez y conserva lo demás',
     const x = P({ lugar, dias, minutos, salud: ['insulina'] }), g = generarPlan(x, 5); validarCopia(JSON.stringify({ ...vacio(), perfil: x, plan: g }));
     for (const d of g.dias) assert.equal(new Set(d.items.map(i => i.id)).size, d.items.length, 'repetido');
   }
+});
+
+test('reparto por músculos y días sueltos: cada día en su zona, con abdomen y sin pasarse de tiempo', () => {
+  const MUS = { 'Glúteo y pierna': ['Glúteo', 'Cuádriceps', 'Isquios', 'Gemelo'], 'Espalda y bíceps': ['Espalda', 'Bíceps', 'Hombro'], 'Pecho, hombro y tríceps': ['Pecho', 'Hombro', 'Tríceps'] };
+  const revisar = (d, x, texto) => {
+    const m = d.items.map(i => porId(i.id).musculo), fuerza = m.filter(y => y !== 'Cardio');
+    assert.equal(new Set(d.items.map(i => i.id)).size, d.items.length, texto); assert.ok(m.includes('Abdomen'), texto); assert.ok(fuerza.length >= (x.minutos < 45 ? 2 : 3), `${texto}: ${m}`);
+    assert.ok(duracion(d.items) <= x.minutos + (x.minutos < 45 ? 12 : 2), `${texto}: ${duracion(d.items)} min`);
+    if (x.salud || x.objetivo === 'grasa') assert.equal(m.at(-1), 'Cardio', texto);
+  };
+  for (const lugar of ['gym', 'casa']) for (const nivel of [1, 2, 3]) for (const minutos of [30, 45, 60, 75]) for (const salud of [undefined, ['insulina']]) for (const objetivo of ['grasa', 'fuerza']) {
+    const x = P({ lugar, nivel, minutos, salud, objetivo, peso: 80, reparto: 'musculos' });
+    for (const dias of [2, 3, 4, 5, 6]) {
+      const plan = generarPlan({ ...x, dias }, 4); assert.equal(plan.dias.length, dias);
+      validarCopia(JSON.stringify({ ...vacio(), perfil: { ...x, dias }, plan }));
+      for (const d of plan.dias) { revisar(d, x, `${lugar} ${nivel} ${minutos} ${dias} ${d.nombre}`); if (dias === 3) assert.ok(d.items.every(i => [...MUS[d.nombre], 'Abdomen', 'Cardio'].includes(porId(i.id).musculo)), d.nombre); }
+    }
+    for (const k of Object.keys(SUELTOS)) { const d = diaSuelto(k, x, 9), m = d.items.map(i => porId(i.id).musculo); revisar(d, x, `suelto ${k} ${lugar} ${nivel} ${minutos}`); assert.ok(SUELTOS[k][1].includes(m[0]), `${k}: ${m}`); }
+  }
+  const sesion = { nombre: 'Día de glúteo', dia: 0, suelta: true, inicio: 1, fin: 2, items: [] }, copia = { ...vacio(), sesiones: [sesion] };
+  assert.equal(validarCopia(JSON.stringify(copia)).sesiones[0].suelta, true);
+  assert.throws(() => validarCopia(JSON.stringify({ ...copia, sesiones: [{ ...sesion, suelta: 'x' }] })));
 });

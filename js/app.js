@@ -1,5 +1,5 @@
 import { EJERCICIOS, porId } from './ejercicios.js';
-import { OBJETIVOS, MATERIAL, MOLESTIAS, FORMATOS, conFormato, intensoApto, faseDe, analizar, generarPlan, ponerEspecificos, alternativas, prescripcion, duracion, apto, paso } from './plan.js';
+import { OBJETIVOS, MATERIAL, MOLESTIAS, FORMATOS, conFormato, intensoApto, faseDe, analizar, generarPlan, ponerEspecificos, diaSuelto, REPARTOS, SUELTOS, alternativas, prescripcion, duracion, apto, paso } from './plan.js';
 import { FOCOS, TIPOS, MINUTOS, TIEMPOS, LIMITES, zona, nombreHiit, configInicial, crearHiit, alternativasHiit, pasos, segundos, enMomento, inicioDe } from './hiit.js';
 import { SALUD, DIAS_SEMANA, INTENSIDAD, DURACIONES, META, FUENTES, repartir, minutosSemana } from './semana.js';
 import { sugerencia, historial, marca, records, recordsNuevos, volumen, unoRM, discosPorLado, num } from './progreso.js';
@@ -121,11 +121,11 @@ function pintar(arriba = false) {
   if (arriba) { scrollTo(0, 0); app.focus({ preventScroll: true }); }
 }
 
-const proximo = () => { const u = [...db.sesiones].sort((a, b) => a.fin - b.fin).at(-1); return u ? (u.dia + 1) % db.plan.dias.length : 0; };
+const proximo = () => { const u = db.sesiones.filter(s => !s.suelta).sort((a, b) => a.fin - b.fin).at(-1); return u ? (u.dia + 1) % db.plan.dias.length : 0; };
 function lunes() { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.getTime(); }
 
 function vHoy() {
-  const p = db.perfil, sem = db.sesiones.filter(s => s.fin >= lunes()).length;
+  const p = db.perfil, sem = db.sesiones.filter(s => !s.suelta && s.fin >= lunes()).length;
   const i = Math.min(diaElegido ?? proximo(), db.plan.dias.length - 1), d = db.plan.dias[i], a = analizar(p);
   const semana = `<div class="semana">${Array.from({ length: p.dias }, (_, k) => `<i class="${k < sem ? 'si' : ''}"></i>`).join('')}<p class="chico">${sem} de ${p.dias} esta semana</p></div>`;
   const carga = montada ? '' : 'monta'; montada = true;
@@ -133,6 +133,7 @@ function vHoy() {
   return `${semana}<h1>${esc(d.nombre)}</h1><p style="margin-top:10px">${d.items.length} ejercicios, unos ${duracion(d.items)} minutos</p>${barra(d.items, carga)}${leyenda(d.items)}
   <div class="pila" style="margin-top:20px"><button class="btn pri" data-a="empezar" data-v="${i}">Empezar sesión</button><button class="btn" data-a="empezarCasa" data-v="${i}">${p.lugar === 'gym' ? 'Hacerla en casa' : 'Hacerla sin material'}</button></div>
   <section><h2>Ejercicios</h2><ul class="caja">${d.items.map((it, k) => fila(porId(it.id), objetivoTexto(it), `data-a="ficha" data-v="${it.id}" data-dia="${i}" data-k="${k}"`)).join('')}</ul></section>
+  <section><h2>Un día suelto</h2><p class="suave" style="margin-bottom:12px">Dedica una sesión a un solo grupo. Se guarda en tu historial y tu plan sigue donde estaba.</p><div class="ops">${Object.entries(SUELTOS).map(([k, [t]]) => `<button class="btn" data-a="suelto" data-v="${k}">${t}</button>`).join('')}</div></section>
   ${vSemana()}
   <section class="caja"><details><summary>Calentamiento</summary><p style="padding-bottom:14px">${CALENTAR}</p></details>
   ${a.ajustes.length ? `<details ${db.sesiones.length ? '' : 'open'}><summary>Cómo he adaptado tu plan</summary><ul class="lista">${a.ajustes.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}
@@ -207,6 +208,7 @@ function vPerfil() {
   <fieldset><legend>Sexo (opcional)</legend>${ops('sexo', { m: 'Mujer', h: 'Hombre', '': 'Prefiero no decirlo' }, p.sexo)}<p class="suave chico" style="margin-top:8px">Solo sirve para calcular los pesos de partida.</p></fieldset>
   <fieldset><legend>Tu experiencia</legend>${ops('nivel', NIVELES, p.nivel)}</fieldset>
   <fieldset><legend>Días por semana</legend>${ops('dias', { 2: '2', 3: '3', 4: '4', 5: '5', 6: '6' }, p.dias)}</fieldset>
+  <fieldset><legend>Cómo repartir la semana</legend>${ops('reparto', REPARTOS, p.reparto ?? 'equilibrado')}<p class="suave chico" style="margin-top:8px">Equilibrado: cuerpo completo con 2 o 3 días, y tren superior e inferior con más. Por músculos: cada día se centra en unos pocos, como glúteo y pierna o espalda y bíceps.</p></fieldset>
   <fieldset><legend>Minutos por sesión</legend>${ops('minutos', { 30: '30', 45: '45', 60: '60', 75: '75' }, p.minutos)}</fieldset>
   <fieldset><legend>¿Dónde sueles entrenar?</legend>${ops('lugar', { gym: 'Gimnasio', casa: 'Casa' }, p.lugar)}</fieldset>
   <fieldset><legend>¿Qué material tienes en casa?</legend>${ops('material', MATERIAL, p.material, 'checkbox')}<p class="suave chico" style="margin-top:8px">Si no tienes nada, déjalo vacío.</p></fieldset>
@@ -377,13 +379,32 @@ function elegir(id) {
   salvar(); hoja.close(); pintar(!!c.sesion); avisar(`Cambiado por ${ej.nombre}`);
 }
 
+/* ---------- Días sueltos ---------- */
+/** Avisos de sentido común: otro deporte cerca o el mismo músculo trabajado hace poco. */
+function avisoSuelto(clave) {
+  const dep = db.perfil.deporte, hoy = (new Date().getDay() + 6) % 7 + 1, musculos = SUELTOS[clave][1], cuando = dep?.dias.includes(hoy) ? 'Hoy' : dep?.dias.includes(hoy % 7 + 1) ? 'Mañana' : '';
+  const t = [];
+  if (cuando && ['gluteo', 'pierna'].includes(clave)) t.push(`${cuando} tienes ${dep.nombre}. Si quieres llegar con las piernas frescas, elige espalda, pecho, hombro o brazos.`);
+  const reciente = db.sesiones.some(s => Date.now() - s.fin < 36 * 3600e3 && s.items.reduce((n, i) => n + (musculos.includes(porId(i.id).musculo) ? i.series.length : 0), 0) >= 4);
+  if (reciente) t.push('Has trabajado esta zona hace poco. Si la notas cargada, elige otra o déjalo para mañana.');
+  return t.map(x => `<p style="margin-bottom:12px">${esc(x)}</p>`).join('');
+}
+function abrirSuelto(clave, semilla) {
+  const d = diaSuelto(clave, db.perfil, semilla);
+  if (!d.items.length) return avisar('No hay ejercicios que encajen con tu material y tus molestias.');
+  abrirHoja(`${cabHoja(d.nombre)}<p style="margin-bottom:12px">${plural(d.items.length, 'ejercicio', 'ejercicios')}, unos ${duracion(d.items)} minutos</p>${avisoSuelto(clave)}
+  <div class="pila" style="margin-bottom:18px"><button class="btn pri" data-a="empezarSuelto">Empezar sesión</button><button class="btn" data-a="empezarSuelto" data-v="casa">${db.perfil.lugar === 'gym' ? 'Hacerla en casa' : 'Hacerla sin material'}</button><button class="btn" data-a="suelto" data-v="${clave}">Ver otros ejercicios</button></div>
+  <ul class="caja">${d.items.map(it => { const ej = porId(it.id); return `<li><div class="fila"><i class="canto z-${zona(ej)}"></i><span class="nom"><b>${esc(ej.nombre)}</b><span class="suave chico">${esc(ej.musculo)}, ${material(ej).toLowerCase()}</span></span><span class="dato">${objetivoTexto(it)}</span></div></li>`; }).join('')}</ul>
+  <p class="suave chico" style="margin-top:12px">Durante la sesión puedes ver cómo se hace cada ejercicio y cambiar el que quieras.</p>`, { suelto: d });
+}
+
 /* ---------- Sesión guiada ---------- */
 function preparar(it) {
   const s = sugerencia(it, db.perfil, db.sesiones);
   return { ...it, hechas: Array.from({ length: it.series }, () => ({ kg: s.kg, reps: s.reps, ok: false })) };
 }
-function empezar(i, casa) {
-  const d = db.plan.dias[i];
+function empezar(i, casa, suelto = null) {
+  const d = suelto ?? db.plan.dias[i];
   let items = d.items;
   if (casa) {
     const mat = db.perfil.lugar === 'gym' ? db.perfil.material : [], dentro = new Set();
@@ -396,7 +417,7 @@ function empezar(i, casa) {
     }).filter(Boolean);
     if (!items.length) return avisar('No hay ejercicios que encajen con tu material y tus molestias.');
   }
-  db.activa = { dia: i, nombre: d.nombre, inicio: Date.now(), pos: 0, items: items.map(preparar) };
+  db.activa = { dia: i, ...(suelto ? { suelta: true } : {}), nombre: d.nombre, inicio: Date.now(), pos: 0, items: items.map(preparar) };
   salvar(); editando = null; prepararAudio(); mantenerPantalla(); vista = 'sesion'; pintar(true);
 }
 
@@ -507,13 +528,13 @@ async function terminar() {
   if (!items.length) return descartar('No has registrado ninguna serie. Si sales ahora, la sesión no se guarda.');
   if (faltan && !await preguntar('¿Terminar la sesión?', faltan === 1 ? 'Queda 1 serie sin hacer. Se guardará lo que has registrado.' : `Quedan ${faltan} series sin hacer. Se guardará lo que has registrado.`, 'Terminar y guardar')) return;
   if (db.activa !== a) return;
-  const s = { nombre: a.nombre, dia: a.dia, inicio: a.inicio, fin: Math.max(Date.now(), a.inicio), items }, nuevos = recordsNuevos(s, db.sesiones);
+  const s = { nombre: a.nombre, dia: a.dia, ...(a.suelta ? { suelta: true } : {}), inicio: a.inicio, fin: Math.max(Date.now(), a.inicio), items }, nuevos = recordsNuevos(s, db.sesiones);
   db.sesiones.push(s); cerrarSesion();
   navigator.storage?.persist?.();
   const sig = db.plan.dias[proximo()].nombre;
   abrirHoja(`${cabHoja('Sesión guardada')}<dl class="cifras" style="margin:0 0 20px"><div><dt>minutos</dt><dd>${Math.max(1, Math.round((s.fin - s.inicio) / 60000))}</dd></div><div><dt>series</dt><dd>${items.reduce((t, i) => t + i.series.length, 0)}</dd></div><div><dt>kg movidos</dt><dd>${num(Math.round(volumen(s)))}</dd></div></dl>
   ${nuevos.length ? `<h3 style="margin-bottom:8px">Récords nuevos</h3><ul class="caja" style="margin-bottom:18px">${nuevos.map(r => `<li><div class="fila"><span class="nom"><b>${esc(porId(r.id).nombre)}</b></span><span class="dato">${marcaTexto(porId(r.id), r.valor)}</span></div></li>`).join('')}</ul>` : ''}
-  <p style="margin-bottom:18px">La próxima sesión es <b>${esc(sig)}</b>.</p><button class="btn pri ancho" data-a="cerrar">Listo</button>`);
+  <p style="margin-bottom:18px">La próxima sesión ${a.suelta ? 'de tu plan ' : ''}es <b>${esc(sig)}</b>.</p><button class="btn pri ancho" data-a="cerrar">Listo</button>`);
 }
 function cerrarSesion() { db.activa = null; diaElegido = null; editando = null; pararReloj(); bloqueo?.release?.(); bloqueo = null; salvar(); vista = 'hoy'; pintar(true); }
 async function descartar(t = 'Se borrarán las series de esta sesión. Tu historial no cambia.') { if (await preguntar('¿Descartar la sesión?', t, 'Descartar sesión', true)) cerrarSesion(); }
@@ -586,6 +607,8 @@ const acciones = {
   cambiar: (_, d) => abrirCambio({ dia: +d.dia, k: +d.k, motivo: d.m }),
   cambiarSesion: (_, d) => abrirCambio({ sesion: true, motivo: d.m }),
   elegir, exportar, terminar,
+  suelto: v => abrirSuelto(v, Math.floor(Math.random() * 1e6)),
+  empezarSuelto: v => { const d = hojaCtx.suelto; hoja.close(); empezar(0, v === 'casa', d); },
   empezar: v => empezar(+v, false),
   empezarCasa: v => empezar(+v, true),
   continuar: () => { prepararAudio(); mantenerPantalla(); vista = 'sesion'; pintar(true); },
@@ -650,6 +673,7 @@ document.addEventListener('submit', async ev => {
     const p = { objetivo: f.get('objetivo'), edad: numero(f.get('edad')), altura: numero(f.get('altura')), peso: numero(f.get('peso')), sexo: f.get('sexo'), nivel: +f.get('nivel'), dias: +f.get('dias'), minutos: +f.get('minutos'), lugar: f.get('lugar'), material: f.getAll('material'), molestias: f.getAll('molestias'), salud: f.getAll('salud'), deporte: null };
     const nom = f.get('depNombre').trim(), dd = f.getAll('depDias').map(Number);
     if (nom && dd.length) p.deporte = { nombre: nom, dias: dd, min: +f.get('depMin'), intensidad: +f.get('depInt') };
+    if (f.get('reparto') === 'musculos') p.reparto = 'musculos';
     if (p.altura > 1 && p.altura < 2.5) p.altura = Math.round(p.altura * 100); // 1,70 m
     const e = erroresPerfil(p), faltaDep = !!nom !== !!dd.length;
     $('#edeporte').textContent = !faltaDep ? '' : nom ? 'Marca qué días lo practicas.' : 'Escribe el nombre del deporte.';

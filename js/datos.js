@@ -1,5 +1,5 @@
 import { porId } from './ejercicios.js';
-import { OBJETIVOS, MATERIAL, MOLESTIAS, FORMATOS } from './plan.js';
+import { OBJETIVOS, MATERIAL, MOLESTIAS, FORMATOS, REPARTOS } from './plan.js';
 import { FOCOS, TIPOS, MINUTOS, LIMITES as TOPES } from './hiit.js';
 import { SALUD, INTENSIDAD, DURACIONES } from './semana.js';
 
@@ -23,14 +23,15 @@ export const CINTURA = [40, 250];
 const perfilOk = p => p && !Object.keys(erroresPerfil(p)).length && en(OBJETIVOS, p.objetivo) && ['', 'h', 'm'].includes(p.sexo)
   && [1, 2, 3].includes(p.nivel) && [2, 3, 4, 5, 6].includes(p.dias) && [30, 45, 60, 75].includes(p.minutos)
   && ['gym', 'casa'].includes(p.lugar) && lista(p.material, k => en(MATERIAL, k)) && lista(p.molestias, k => en(MOLESTIAS, k))
-  && (p.salud === undefined || lista(p.salud, k => en(SALUD, k))) && (p.deporte == null || deporteOk(p.deporte));
+  && (p.reparto === undefined || en(REPARTOS, p.reparto)) && (p.salud === undefined || lista(p.salud, k => en(SALUD, k))) && (p.deporte == null || deporteOk(p.deporte));
 const formatoOk = i => i.formato === undefined || en(FORMATOS, i.formato);
 const intOk = i => (i.formato === undefined) === (i.int === undefined) && (!i.int || (entre(i.int.trabajo, 5, 300) && entre(i.int.pausa, 0, 300) && Number.isInteger(i.int.rondas) && entre(i.int.rondas, 1, 60)));
 const itemOk = i => i && !!porId(i.id) && Number.isInteger(i.series) && entre(i.series, 1, 10) && entre(i.min, 1, 600) && entre(i.max, i.min, 600) && entre(i.descanso, 0, 900) && formatoOk(i) && intOk(i);
 const serieOk = s => s && (s.kg === null || entre(s.kg, 0, 1000)) && entre(s.reps, 0, 3600);
-const sesionOk = s => s && typeof s.nombre === 'string' && entre(s.inicio, 0, 1e14) && entre(s.fin, s.inicio, 1e14) && Number.isInteger(s.dia) && entre(s.dia, 0, 6)
+const sueltaOk = s => s.suelta === undefined || s.suelta === true; // un día suelto no hace avanzar el plan
+const sesionOk = s => s && sueltaOk(s) && typeof s.nombre === 'string' && entre(s.inicio, 0, 1e14) && entre(s.fin, s.inicio, 1e14) && Number.isInteger(s.dia) && entre(s.dia, 0, 6)
   && lista(s.items, i => i && !!porId(i.id) && formatoOk(i) && lista(i.series, serieOk));
-const activaOk = a => a && typeof a.nombre === 'string' && Number.isInteger(a.dia) && entre(a.dia, 0, 6) && entre(a.inicio, 0, 1e14) && Array.isArray(a.items) && a.items.length > 0
+const activaOk = a => a && sueltaOk(a) && typeof a.nombre === 'string' && Number.isInteger(a.dia) && entre(a.dia, 0, 6) && entre(a.inicio, 0, 1e14) && Array.isArray(a.items) && a.items.length > 0
   && Number.isInteger(a.pos) && entre(a.pos, 0, a.items.length - 1)
   && a.items.every(i => itemOk(i) && lista(i.hechas, s => serieOk(s) && typeof s.ok === 'boolean') && i.hechas.length > 0);
 

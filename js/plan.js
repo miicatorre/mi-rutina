@@ -46,6 +46,38 @@ const SEMANAS = {
   6: ['empuje', 'traccion', 'piernaA', 'empuje', 'traccion', 'piernaB'],
 };
 
+export const REPARTOS = { equilibrado: 'Equilibrado', musculos: 'Por músculos' };
+// Por músculos: [nombre, músculos del día, movimientos]. El abdomen y el cardio se añaden aparte.
+const GLUTEO = ['gluteo', 'bisagra', 'zancada', 'gluteo', 'femoral', 'gluteo', 'zancada'];
+const PIERNA = ['sentadilla', 'bisagra', 'cuadriceps', 'femoral', 'zancada', 'gemelo', 'sentadilla'];
+const BAJO = ['Glúteo', 'Cuádriceps', 'Isquios', 'Gemelo'];
+const DIAS_MUSCULOS = {
+  bajo: ['Glúteo y pierna', BAJO, ['gluteo', 'sentadilla', 'bisagra', 'zancada', 'femoral', 'gemelo', 'cuadriceps']],
+  alto: ['Espalda, pecho y brazos', ['Espalda', 'Pecho', 'Hombro', 'Bíceps', 'Tríceps'], ['traccion-v', 'empuje-h', 'traccion-h', 'empuje-v', 'biceps', 'triceps', 'lateral']],
+  gluteo: ['Glúteo', ['Glúteo', 'Isquios'], GLUTEO],
+  pierna: ['Pierna', BAJO, PIERNA],
+  espalda: ['Espalda y bíceps', ['Espalda', 'Bíceps'], ['traccion-v', 'traccion-h', 'biceps', 'traccion-h', 'biceps', 'posterior', 'traccion-v']],
+  empuje: ['Pecho, hombro y tríceps', ['Pecho', 'Hombro', 'Tríceps'], ['empuje-h', 'empuje-v', 'triceps', 'empuje-h', 'lateral', 'triceps', 'pecho']],
+  pecho: ['Pecho y tríceps', ['Pecho', 'Tríceps'], ['empuje-h', 'empuje-h', 'triceps', 'pecho', 'triceps', 'empuje-h']],
+  hombro: ['Hombro y brazos', ['Hombro', 'Bíceps', 'Tríceps'], ['empuje-v', 'lateral', 'biceps', 'triceps', 'posterior', 'biceps', 'triceps']],
+};
+const SEMANAS_MUSCULOS = {
+  2: ['bajo', 'alto'],
+  3: ['bajo', 'espalda', 'empuje'],
+  4: ['gluteo', 'espalda', 'pierna', 'empuje'],
+  5: ['gluteo', 'espalda', 'pecho', 'pierna', 'hombro'],
+  6: ['gluteo', 'espalda', 'empuje', 'pierna', 'espalda', 'hombro'],
+};
+export const SUELTOS = {
+  gluteo: ['Glúteo', ['Glúteo', 'Isquios'], GLUTEO],
+  pierna: ['Pierna', BAJO, PIERNA],
+  espalda: ['Espalda', ['Espalda'], ['traccion-v', 'traccion-h', 'traccion-h', 'traccion-v', 'posterior', 'traccion-h']],
+  pecho: ['Pecho', ['Pecho'], ['empuje-h', 'empuje-h', 'pecho', 'empuje-h', 'pecho']],
+  hombro: ['Hombro', ['Hombro'], ['empuje-v', 'lateral', 'posterior', 'empuje-v', 'lateral', 'posterior']],
+  brazos: ['Brazos', ['Bíceps', 'Tríceps'], ['biceps', 'triceps', 'biceps', 'triceps', 'biceps', 'triceps']],
+  abdomen: ['Abdomen', ['Abdomen'], ['core', 'core', 'core', 'core', 'core']],
+};
+
 export const imc = p => p.peso / (p.altura / 100) ** 2;
 
 /** Traduce edad y medidas a ajustes concretos, con el motivo para mostrarlo. */
@@ -67,8 +99,10 @@ export function analizar(p) {
   if (p.nivel === 1) ajustes.push('Empiezas con menos series para aprender la técnica.');
   if (p.nivel === 1 && p.dias >= 5) ajustes.push('Para empezar suelen bastar 3 días. Si te notas muy cansado, baja los días en tu perfil.');
   const insulina = !!p.salud?.includes('insulina'), d = p.deporte, deporteFuerte = d?.intensidad === 2 ? d.dias.length : 0;
-  if (insulina) ajustes.push('Por la resistencia a la insulina, cada sesión trabaja primero los músculos grandes y termina con cardio. Complementa tu tratamiento, no lo sustituye.');
-  if (insulina && p.minutos >= 45) ajustes.push('Antes del cardio hay ejercicios cortos para brazos, hombros o gemelos. Por eso la sesión suele durar entre 5 y 15 minutos más de lo que elegiste; si vas con prisa, sáltate esos primero.');
+  const porMusculos = p.reparto === 'musculos';
+  if (porMusculos) ajustes.push('Repartes por músculos, así que cada uno se trabaja a fondo menos días por semana. Si te saltas una sesión, retómala donde la dejaste.');
+  if (insulina) ajustes.push((porMusculos ? 'Por la resistencia a la insulina, cada sesión termina con cardio.' : 'Por la resistencia a la insulina, cada sesión trabaja primero los músculos grandes y termina con cardio.') + ' Complementa tu tratamiento, no lo sustituye.');
+  if (insulina && !porMusculos && p.minutos >= 45) ajustes.push('Antes del cardio hay ejercicios cortos para brazos, hombros o gemelos. Por eso la sesión suele durar entre 5 y 15 minutos más de lo que elegiste; si vas con prisa, sáltate esos primero.');
   if (deporteFuerte >= 2) ajustes.push(`${d.nombre} ya te da ${deporteFuerte} días de esfuerzo fuerte, así que el cardio de las sesiones es a ritmo continuo.`);
   if (d && p.dias + d.dias.length > 6) ajustes.push(`Entre la fuerza y ${d.nombre} no te queda descanso suficiente. Con 2 o 3 días de fuerza basta para progresar.`);
   return { objetivo, menor, mayor, senior, sinImpacto, insulina, deporteFuerte, imc: i, ajustes };
@@ -152,7 +186,7 @@ const candidatosDe = (p, a) => EJERCICIOS.filter(x => x.nivel <= p.nivel && apto
 /** Añade los específicos a un plan, nuevo o ya guardado, sin tocar lo que tiene. Solo una vez. Devuelve si lo ha cambiado. */
 export function ponerEspecificos(plan, p) {
   const a = analizar(p);
-  if (!a.insulina || p.minutos < 45 || plan.especificos || plan.dias.length !== p.dias) return false;
+  if (!a.insulina || p.reparto === 'musculos' || p.minutos < 45 || plan.especificos || plan.dias.length !== p.dias) return false;
   const rnd = azar(plan.semilla + 7919), lista = candidatosDe(p, a), veces = id => plan.dias.flatMap(d => d.items).filter(i => i.id === id).length;
   plan.dias.forEach((d, n) => {
     for (const patron of ESPECIFICOS[SEMANAS[p.dias][n]]) {
@@ -168,7 +202,8 @@ export function ponerEspecificos(plan, p) {
   return true;
 }
 
-export function generarPlan(p, semilla = 1) {
+/** Prepara un generador de sesiones que comparte semilla y evita repetir ejercicios entre días. */
+function generador(p, semilla) {
   const a = analizar(p), rnd = azar(semilla), usados = new Map(), candidatos = candidatosDe(p, a);
   const nota = ej => {
     let n = rnd() * 2.5 - (usados.get(ej.id) || 0) * 4;
@@ -182,36 +217,58 @@ export function generarPlan(p, semilla = 1) {
     const c = candidatos.filter(x => x.patron === patron && !dentro.has(x.id) && vale(x)).map(x => [nota(x), x]).sort((x, y) => y[0] - x[0]);
     return c[0]?.[1];
   };
-  const dias = SEMANAS[p.dias].map((clave, n) => {
-    const nombre = DIAS[clave][0], patrones = a.insulina && DIAS_INSULINA[clave] || DIAS[clave][1], dentro = new Set(), items = [];
-    // Como mucho dos días intensos por semana: uno de HIIT y otro de Tabata.
-    const formato = intensoApto(p, a) && a.deporteFuerte < 2 ? { 0: 'hiit', 2: 'tabata' }[n] : null;
+  const usar = id => usados.set(id, (usados.get(id) || 0) + 1);
+  // musculos: los del día, si es por músculos. En esos días el abdomen tiene el sitio reservado.
+  return ({ nombre, patrones, musculos, formato = null }) => {
+    const dentro = new Set(), items = [];
     const cardio = esquema(a).cardio ? elegir('cardio', dentro, x => !formato || !x.continuo) : null;
-    if (cardio) usados.set(cardio.id, (usados.get(cardio.id) || 0) + 1);
+    if (cardio) usar(cardio.id);
     const final = !cardio ? [] : [formato ? conFormato({ id: cardio.id }, formato, p) : prescripcion(cardio, p, a)];
+    const core = musculos && !musculos.includes('Abdomen') ? elegir('core', dentro) : null, reserva = core ? [prescripcion(core, p, a)] : [];
+    if (core) usar(core.id);
+    const total = (...mas) => duracion([...items, ...mas, ...reserva, ...final]);
     for (const pat of patrones) {
       const ej = elegir(pat, dentro);
       if (!ej) continue;
-      const it = prescripcion(ej, p, a);
-      const pasa = () => duracion([...items, it, ...final]) > p.minutos;
+      const it = prescripcion(ej, p, a), pasa = () => total(it) > p.minutos;
       while (items.length < 3 && it.series > 2 && pasa()) it.series--;
       if (items.length >= 2 && pasa()) continue;
-      items.push(it); dentro.add(ej.id); usados.set(ej.id, (usados.get(ej.id) || 0) + 1);
+      items.push(it); dentro.add(ej.id); usar(ej.id);
     }
     // Si queda sitio (poco material o molestias), completa con otros ejercicios aptos.
-    for (const ej of candidatos) {
-      if (items.length >= 4) break;
-      if (dentro.has(ej.id) || ej.patron === 'cardio' || ej.patron === 'intervalo') continue;
-      const it = prescripcion(ej, p, a);
-      if (duracion([...items, it, ...final]) > p.minutos) continue;
-      items.push(it); dentro.add(ej.id);
-    }
-    while (final.length && !final[0].formato && final[0].max > 4 && duracion([...items, ...final]) > p.minutos) final[0].min = --final[0].max;
-    return { nombre, items: [...items, ...final] };
+    const completar = (hasta, vale) => {
+      for (const ej of candidatos) {
+        if (items.length >= hasta) break;
+        if (dentro.has(ej.id) || ej.patron === 'cardio' || ej.patron === 'intervalo' || ej.id === core?.id || !vale(ej)) continue;
+        const it = prescripcion(ej, p, a);
+        if (total(it) > p.minutos) continue;
+        items.push(it); dentro.add(ej.id);
+      }
+    };
+    completar(4, ej => !musculos || musculos.includes(ej.musculo));
+    if (musculos) completar(3, ej => ej.musculo !== 'Abdomen' && BAJO.includes(ej.musculo) === BAJO.includes(musculos[0]));
+    while (final.length && !final[0].formato && final[0].max > 4 && total() > p.minutos) final[0].min = --final[0].max;
+    return { nombre, items: [...items, ...reserva, ...final] };
+  };
+}
+
+export function generarPlan(p, semilla = 1) {
+  const a = analizar(p), crear = generador(p, semilla), porMusculos = p.reparto === 'musculos';
+  const dias = (porMusculos ? SEMANAS_MUSCULOS : SEMANAS)[p.dias].map((clave, n) => {
+    // Como mucho dos días intensos por semana: uno de HIIT y otro de Tabata.
+    const formato = intensoApto(p, a) && a.deporteFuerte < 2 ? { 0: 'hiit', 2: 'tabata' }[n] ?? null : null;
+    if (porMusculos) { const [nombre, musculos, patrones] = DIAS_MUSCULOS[clave]; return crear({ nombre, patrones, musculos, formato }); }
+    return crear({ nombre: DIAS[clave][0], patrones: a.insulina && DIAS_INSULINA[clave] || DIAS[clave][1], formato });
   });
   const plan = { semilla, dias };
   ponerEspecificos(plan, p);
   return plan;
+}
+
+/** Sesión de un solo grupo, fuera del plan. */
+export function diaSuelto(clave, p, semilla = 1) {
+  const [corto, musculos, patrones] = SUELTOS[clave];
+  return generador(p, semilla)({ nombre: `Día de ${corto.toLowerCase()}`, patrones, musculos });
 }
 
 const TRACCION = new Set(['traccion-h', 'traccion-v']); // la espalda alta también trabaja en los de hombro posterior
